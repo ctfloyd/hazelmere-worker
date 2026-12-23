@@ -22,6 +22,16 @@ func InitializeHiscoreClient(config *hz_config.Config, logger hz_logger.Logger) 
 	))
 }
 
+func InitializeGimHiscoreClient(config *hz_config.Config, logger hz_logger.Logger) *osrs.GimHiscoreClient {
+	return osrs.NewGimHiscoreClient(osrs.HtmlClientConfig{
+		Host:           config.ValueOrPanic("clients.hiscore.host"),
+		TimeoutMs:      config.IntValueOrPanic("clients.hiscore.timeout"),
+		Retries:        config.IntValueOrPanic("clients.hiscore.retries"),
+		RetryWaitMs:    config.IntValueOrPanic("clients.hiscore.retryWaitMs"),
+		RetryMaxWaitMs: config.IntValueOrPanic("clients.hiscore.retryMaxWaitMs"),
+	})
+}
+
 func InitializeHazelmereClient(config *hz_config.Config, logger hz_logger.Logger) *client.Hazelmere {
 	hazelmere, err := client.NewHazelmere(
 		hz_client.NewHttpClient(
