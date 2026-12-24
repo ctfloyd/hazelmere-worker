@@ -6,6 +6,7 @@ import (
 	"github.com/ctfloyd/hazelmere-commons/pkg/hz_config"
 	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/common/handler"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/group"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/initialize"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/snapshot"
 	"github.com/go-chi/chi/v5"
@@ -22,12 +23,16 @@ func (app *Application) Init(config *hz_config.Config, logger hz_logger.Logger) 
 	logger.Info(context.TODO(), "Init Hazelmere worker.")
 
 	hiscoreClient := initialize.InitializeHiscoreClient(config, logger)
+	gimHiscoreClient := initialize.InitializeGimHiscoreClient(config, logger)
 	hazelmereClient := initialize.InitializeHazelmereClient(config, logger)
 
 	snapshotService := snapshot.NewSnapshotService(logger, hiscoreClient, hazelmereClient)
 	snapshotUpdater := snapshot.NewSnapshotUpdaterJob(logger, hazelmereClient, snapshotService)
 
-	scheduler := initialize.InitializeScheduler(snapshotUpdater)
+	groupSnapshotService := group.NewGroupSnapshotService(logger, gimHiscoreClient, hazelmereClient)
+	groupSnapshotUpdater := group.NewGroupSnapshotUpdaterJob(logger, hazelmereClient, groupSnapshotService)
+
+	scheduler := initialize.InitializeScheduler(snapshotUpdater, groupSnapshotUpdater)
 	app.Scheduler = scheduler
 
 	router := initialize.InitRouter(logger)
