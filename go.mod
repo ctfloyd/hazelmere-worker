@@ -1,6 +1,6 @@
 module github.com/ctfloyd/hazelmere-worker
 
-go 1.24.0
+go 1.27.5
 
 require (
 	github.com/ctfloyd/hazelmere-api v0.0.44
