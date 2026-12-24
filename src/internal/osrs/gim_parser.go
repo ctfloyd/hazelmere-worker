@@ -19,8 +19,8 @@ const publishedSkillCount = 24
 const missingGroupMarker = "Unable to find group"
 
 var (
-	rankingRowPattern  = regexp.MustCompile(`(?s)<tr class='uc-scroll__table-row' data-test='group-(\d+)'>(.*?)</tr>`)
-	memberRowPattern   = regexp.MustCompile(`(?s)<tr class='uc-scroll__table-row uc-scroll__table-row--type-player'>(.*?)</tr>`)
+	rankingRowPattern  = regexp.MustCompile(`(?s)<tr class='uc-scroll__table-row[^']*' data-test='group-(\d+)'>(.*?)</tr>`)
+	memberRowPattern   = regexp.MustCompile(`(?s)<tr class='uc-scroll__table-row uc-scroll__table-row--type-player[^']*'>(.*?)</tr>`)
 	cellPattern        = regexp.MustCompile(`(?s)<td class='uc-scroll__table-cell'[^>]*>(.*?)</td>`)
 	linkTextPattern    = regexp.MustCompile(`(?s)<a class='uc-scroll__link'[^>]*>(.*?)</a>`)
 	spanValuePattern   = regexp.MustCompile(`(?s)<span>(.*?)</span>`)

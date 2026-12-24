@@ -3,7 +3,6 @@ package group
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/api"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/client"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
@@ -78,52 +77,95 @@ func (s *groupSnapshotService) RefreshGoalTargetRanks(ctx context.Context, group
 		return err
 	}
 
-	resolved := make(map[string]int)
+	rivals := make(map[string]osrs.GroupDetail)
+	holders := make(map[int]osrs.GroupRankingRow)
 
 	for _, goal := range response.Goals {
-		if goal.Type != api.GroupGoalTypeGroup || goal.IsAchieved() {
+		if goal.IsAchieved() {
 			continue
 		}
 
-		key := osrs.NormaliseGroupName(goal.TargetGroupName)
-		rank, cached := resolved[key]
-		if !cached {
-			found, err := s.findRankByName(ctx, groupMode(group), group.Size, goal.TargetGroupName)
-			if err != nil {
-				s.monitor.Logger().WarnArgs(ctx, "Could not locate target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
-				continue
-			}
-			rank = found
-			resolved[key] = found
-		}
-
-		if rank == goal.TargetGroupRank {
-			continue
-		}
-
-		if _, err := s.hazelmere.GroupGoal.UpdateTargetGroupRank(goal.Id, rank); err != nil {
-			s.monitor.Logger().WarnArgs(ctx, "Could not record target rank for goal (%s): %v", goal.Id, err)
+		switch goal.Type {
+		case api.GroupGoalTypeGroup:
+			s.refreshRivalTarget(ctx, group, goal, rivals)
+		default:
+			s.refreshPositionTarget(ctx, group, goal, holders)
 		}
 	}
 
 	return nil
 }
 
-func (s *groupSnapshotService) findRankByName(ctx context.Context, mode osrs.GroupMode, groupSize int, name string) (int, error) {
-	if osrs.IsPlaceholderGroupName(name) {
-		return 0, fmt.Errorf("%q is the placeholder for an unnamed group and has no hiscore page", name)
+func (s *groupSnapshotService) refreshRivalTarget(ctx context.Context, group api.Group, goal api.GroupGoal, cache map[string]osrs.GroupDetail) {
+	key := osrs.NormaliseGroupName(goal.TargetGroupName)
+
+	rival, cached := cache[key]
+	if !cached {
+		if osrs.IsPlaceholderGroupName(goal.TargetGroupName) {
+			s.logger.WarnArgs(ctx, "Goal (%s) targets the unnamed-group placeholder, which has no hiscore page.", goal.Id)
+			return
+		}
+
+		found, err := s.gim.GetGroup(ctx, groupMode(group), goal.TargetGroupName)
+		if err != nil {
+			s.logger.WarnArgs(ctx, "Could not read target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
+			return
+		}
+		if found.Size != group.Size {
+			s.logger.WarnArgs(ctx, "Target group (%s) is size %d, a different leaderboard from size %d.", goal.TargetGroupName, found.Size, group.Size)
+			return
+		}
+		rival = found
+		cache[key] = found
 	}
 
-	detail, err := s.gim.GetGroup(ctx, mode, name)
+	rank, err := s.gim.FindGroupRank(ctx, groupMode(group), rival)
 	if err != nil {
-		return 0, err
+		s.logger.WarnArgs(ctx, "Could not locate target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
+		return
 	}
 
-	if detail.Size != groupSize {
-		return 0, fmt.Errorf("group %q is size %d, which is a different leaderboard from size %d", name, detail.Size, groupSize)
+	if rank == goal.TargetGroupRank && rival.Name == goal.TargetHolderName && rival.TotalLevel == goal.TargetHolderTotalLevel {
+		return
 	}
 
-	return s.gim.FindGroupRank(ctx, mode, detail)
+	s.recordTarget(ctx, goal, api.UpdateGroupGoalTargetRequest{
+		TargetGroupRank:        rank,
+		TargetHolderName:       rival.Name,
+		TargetHolderTotalLevel: rival.TotalLevel,
+	})
+}
+
+func (s *groupSnapshotService) refreshPositionTarget(ctx context.Context, group api.Group, goal api.GroupGoal, cache map[int]osrs.GroupRankingRow) {
+	if goal.TargetRank < 1 {
+		return
+	}
+
+	holder, cached := cache[goal.TargetRank]
+	if !cached {
+		found, err := s.gim.GetGroupAtRank(ctx, groupMode(group), group.Size, goal.TargetRank)
+		if err != nil {
+			s.logger.WarnArgs(ctx, "Could not read the group at rank %d for goal (%s): %v", goal.TargetRank, goal.Id, err)
+			return
+		}
+		holder = found
+		cache[goal.TargetRank] = found
+	}
+
+	if holder.Name == goal.TargetHolderName && holder.TotalLevel == goal.TargetHolderTotalLevel {
+		return
+	}
+
+	s.recordTarget(ctx, goal, api.UpdateGroupGoalTargetRequest{
+		TargetHolderName:       holder.Name,
+		TargetHolderTotalLevel: holder.TotalLevel,
+	})
+}
+
+func (s *groupSnapshotService) recordTarget(ctx context.Context, goal api.GroupGoal, request api.UpdateGroupGoalTargetRequest) {
+	if _, err := s.hazelmere.GroupGoal.UpdateTarget(goal.Id, request); err != nil {
+		s.logger.WarnArgs(ctx, "Could not record target for goal (%s): %v", goal.Id, err)
+	}
 }
 
 func (s *groupSnapshotService) buildSnapshot(ctx context.Context, group api.Group, detail osrs.GroupDetail) api.GroupHiscoreSnapshot {
