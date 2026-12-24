@@ -18,5 +18,12 @@
       "retryWaitMs":    50,
       "retryMaxWaitMs": 500
     }
+  },
+  "otel": {
+    "enabled": true,
+    "serviceName": "hazelmere-worker",
+    "serviceNamespace": "hazelmere",
+    "endpoint": "https://otlp-gateway-prod-us-east-2.grafana.net/otlp",
+    "authHeader": "{{OTEL_AUTH}}"
   }
 }

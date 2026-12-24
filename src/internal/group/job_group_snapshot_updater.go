@@ -4,53 +4,56 @@ import (
 	"context"
 	"errors"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/client"
-	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
 )
 
 type GroupSnapshotUpdaterJob struct {
-	logger    hz_logger.Logger
+	monitor   *monitor.Monitor
 	hazelmere *client.Hazelmere
 	service   GroupSnapshotService
 }
 
-func NewGroupSnapshotUpdaterJob(logger hz_logger.Logger, hazelmere *client.Hazelmere, service GroupSnapshotService) *GroupSnapshotUpdaterJob {
+func NewGroupSnapshotUpdaterJob(mon *monitor.Monitor, hazelmere *client.Hazelmere, service GroupSnapshotService) *GroupSnapshotUpdaterJob {
 	return &GroupSnapshotUpdaterJob{
-		logger:    logger,
+		monitor:   mon,
 		hazelmere: hazelmere,
 		service:   service,
 	}
 }
 
-func (job *GroupSnapshotUpdaterJob) Run() {
-	ctx := context.Background()
+func (job *GroupSnapshotUpdaterJob) Run() error {
+	ctx, span := job.monitor.StartSpan(context.Background(), "GroupSnapshotUpdaterJob.Run")
+	defer span.End()
 
-	job.logger.Info(ctx, "Running the group snapshot updater job.")
+	job.monitor.Logger().Info(ctx, "Running the group snapshot updater job.")
 
 	response, err := job.hazelmere.Group.GetAllGroups()
 	if err != nil {
-		job.logger.ErrorArgs(ctx, "An error occurred while getting all groups: %v", err)
-		return
+		job.monitor.Logger().ErrorArgs(ctx, "An error occurred while getting all groups: %v", err)
+		return err
 	}
 
 	for _, group := range response.Groups {
 		if !group.IsTrackingEnabled() {
-			job.logger.InfoArgs(ctx, "Skipping group %s because tracking is disabled.", group.Name)
+			job.monitor.Logger().InfoArgs(ctx, "Skipping group %s because tracking is disabled.", group.Name)
 			continue
 		}
 
-		job.logger.InfoArgs(ctx, "Generating snapshot for group: %s (size %d)", group.Name, group.Size)
+		job.monitor.Logger().InfoArgs(ctx, "Generating snapshot for group: %s (size %d)", group.Name, group.Size)
 
 		snapshot, err := job.service.MakeSnapshot(ctx, group)
 		if err != nil {
 			if errors.Is(err, ErrGroupNotFound) {
-				job.logger.WarnArgs(ctx, "Group %s is not on the hiscores; check whether it was renamed.", group.Name)
+				job.monitor.Logger().WarnArgs(ctx, "Group %s is not on the hiscores; check whether it was renamed.", group.Name)
 				continue
 			}
 
-			job.logger.ErrorArgs(ctx, "Failed to create snapshot for group %s: %v", group.Name, err)
+			job.monitor.Logger().ErrorArgs(ctx, "Failed to create snapshot for group %s: %v", group.Name, err)
 			continue
 		}
 
-		job.logger.InfoArgs(ctx, "Snapshot created for group %s at rank %d.", group.Name, snapshot.Rank)
+		job.monitor.Logger().InfoArgs(ctx, "Snapshot created for group %s at rank %d.", group.Name, snapshot.Rank)
 	}
+
+	return nil
 }

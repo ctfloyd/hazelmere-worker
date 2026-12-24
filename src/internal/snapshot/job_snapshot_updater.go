@@ -2,47 +2,51 @@ package snapshot
 
 import (
 	"context"
+	"fmt"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/client"
-	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
 )
 
 type SnapshotUpdaterJob struct {
-	logger          hz_logger.Logger
+	monitor         *monitor.Monitor
 	hazelmere       *client.Hazelmere
 	snapshotService SnapshotService
 }
 
-func NewSnapshotUpdaterJob(logger hz_logger.Logger, hazelmere *client.Hazelmere, snapshotService SnapshotService) *SnapshotUpdaterJob {
+func NewSnapshotUpdaterJob(mon *monitor.Monitor, hazelmere *client.Hazelmere, snapshotService SnapshotService) *SnapshotUpdaterJob {
 	return &SnapshotUpdaterJob{
-		logger:          logger,
+		monitor:         mon,
 		hazelmere:       hazelmere,
 		snapshotService: snapshotService,
 	}
 }
 
-func (job SnapshotUpdaterJob) Run() {
-	ctx := context.Background()
+func (job *SnapshotUpdaterJob) Run() error {
+	ctx, span := job.monitor.StartSpan(context.Background(), "SnapshotUpdaterJob.Run")
+	defer span.End()
 
-	job.logger.Info(ctx, "Running the snapshot updater job.")
+	job.monitor.Logger().Info(ctx, "Running the snapshot updater job.")
 
 	usersResponse, err := job.hazelmere.User.GetAllUsers()
 	if err != nil {
-		job.logger.ErrorArgs(ctx, "An error occurred while getting all users: %v", err)
-		return
+		job.monitor.Logger().ErrorArgs(ctx, "An error occurred while getting all users: %v", err)
+		return fmt.Errorf("failed to get all users: %w", err)
 	}
 
 	for _, user := range usersResponse.Users {
 		if user.IsTrackingEnabled() {
-			job.logger.InfoArgs(ctx, "Generating snapshot for user: %s", user.RunescapeName)
+			job.monitor.Logger().InfoArgs(ctx, "Generating snapshot for user: %s", user.RunescapeName)
 
 			_, err := job.snapshotService.MakeSnapshot(user)
 			if err != nil {
-				job.logger.ErrorArgs(ctx, "Failed to create snapshot for user %v: %v.", user, err)
+				job.monitor.Logger().ErrorArgs(ctx, "Failed to create snapshot for user %v: %v.", user, err)
+			} else {
+				job.monitor.Logger().Info(ctx, "Snapshot created successfully!")
 			}
-
-			job.logger.Info(ctx, "Snapshot created successfully!")
 		} else {
-			job.logger.InfoArgs(ctx, "Skipping generating snapshot for user: "+user.RunescapeName+" because tracking is disabled.")
+			job.monitor.Logger().InfoArgs(ctx, "Skipping generating snapshot for user: "+user.RunescapeName+" because tracking is disabled.")
 		}
 	}
+
+	return nil
 }
