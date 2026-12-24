@@ -169,10 +169,23 @@ func (s *groupSnapshotService) recordTarget(ctx context.Context, goal api.GroupG
 }
 
 func (s *groupSnapshotService) buildSnapshot(ctx context.Context, group api.Group, detail osrs.GroupDetail) api.GroupHiscoreSnapshot {
-	rank, err := s.gim.FindGroupRank(ctx, groupMode(group), detail)
+	rank := api.UnrankedGroupRank
+	var neighbours []api.GroupNeighbour
+
+	standing, err := s.gim.FindGroupStanding(ctx, groupMode(group), detail)
 	if err != nil {
 		s.monitor.Logger().WarnArgs(ctx, "Could not determine rank for group (%s), recording it as unranked: %v", group.Name, err)
-		rank = api.UnrankedGroupRank
+	} else {
+		rank = standing.Rank
+		neighbours = make([]api.GroupNeighbour, 0, len(standing.Neighbours))
+		for _, neighbour := range standing.Neighbours {
+			neighbours = append(neighbours, api.GroupNeighbour{
+				Rank:            neighbour.Rank,
+				Name:            neighbour.Name,
+				TotalLevel:      neighbour.TotalLevel,
+				TotalExperience: neighbour.TotalExperience,
+			})
+		}
 	}
 
 	members := make([]api.GroupMemberSnapshot, 0, len(detail.Members))
@@ -201,6 +214,7 @@ func (s *groupSnapshotService) buildSnapshot(ctx context.Context, group api.Grou
 		TotalExperience: detail.TotalExperience,
 		Members:         members,
 		Skills:          skills,
+		Neighbours:      neighbours,
 	}
 }
 
