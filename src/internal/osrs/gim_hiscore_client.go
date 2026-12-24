@@ -28,7 +28,7 @@ func (c *GimHiscoreClient) GetGroup(ctx context.Context, mode GroupMode, name st
 	target := fmt.Sprintf("%s/%s/group-ironman/view-group?name=%s",
 		c.html.config.Host, mode.hiscoreInstance(), url.QueryEscape(name))
 
-	document, err := c.html.get(ctx, target)
+	document, err := c.html.get(ctx, "/group-ironman/view-group", target)
 	if err != nil {
 		return GroupDetail{}, err
 	}
@@ -40,7 +40,7 @@ func (c *GimHiscoreClient) GetRankingPage(ctx context.Context, mode GroupMode, g
 	target := fmt.Sprintf("%s/%s/group-ironman/?groupSize=%d&page=%d",
 		c.html.config.Host, mode.hiscoreInstance(), groupSize, page)
 
-	document, err := c.html.get(ctx, target)
+	document, err := c.html.get(ctx, "/group-ironman/ranking", target)
 	if err != nil {
 		return GroupRankingPage{}, err
 	}

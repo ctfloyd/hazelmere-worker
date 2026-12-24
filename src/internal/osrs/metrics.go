@@ -28,8 +28,9 @@ var groupRankSearchRequests = func() metric.Float64Histogram {
 	return histogram
 }()
 
-func recordHtmlRequest(outcome string, duration time.Duration) {
+var recordHtmlRequest = func(route string, outcome string, duration time.Duration) {
 	htmlRequestDuration.Record(context.Background(), float64(duration.Milliseconds()), metric.WithAttributes(
+		attribute.String("http.route", route),
 		attribute.String("outcome", outcome),
 	))
 }
