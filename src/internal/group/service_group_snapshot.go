@@ -102,17 +102,17 @@ func (s *groupSnapshotService) refreshRivalTarget(ctx context.Context, group api
 	rival, cached := cache[key]
 	if !cached {
 		if osrs.IsPlaceholderGroupName(goal.TargetGroupName) {
-			s.logger.WarnArgs(ctx, "Goal (%s) targets the unnamed-group placeholder, which has no hiscore page.", goal.Id)
+			s.monitor.Logger().WarnArgs(ctx, "Goal (%s) targets the unnamed-group placeholder, which has no hiscore page.", goal.Id)
 			return
 		}
 
 		found, err := s.gim.GetGroup(ctx, groupMode(group), goal.TargetGroupName)
 		if err != nil {
-			s.logger.WarnArgs(ctx, "Could not read target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
+			s.monitor.Logger().WarnArgs(ctx, "Could not read target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
 			return
 		}
 		if found.Size != group.Size {
-			s.logger.WarnArgs(ctx, "Target group (%s) is size %d, a different leaderboard from size %d.", goal.TargetGroupName, found.Size, group.Size)
+			s.monitor.Logger().WarnArgs(ctx, "Target group (%s) is size %d, a different leaderboard from size %d.", goal.TargetGroupName, found.Size, group.Size)
 			return
 		}
 		rival = found
@@ -121,7 +121,7 @@ func (s *groupSnapshotService) refreshRivalTarget(ctx context.Context, group api
 
 	rank, err := s.gim.FindGroupRank(ctx, groupMode(group), rival)
 	if err != nil {
-		s.logger.WarnArgs(ctx, "Could not locate target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
+		s.monitor.Logger().WarnArgs(ctx, "Could not locate target group (%s) for goal (%s): %v", goal.TargetGroupName, goal.Id, err)
 		return
 	}
 
@@ -145,7 +145,7 @@ func (s *groupSnapshotService) refreshPositionTarget(ctx context.Context, group 
 	if !cached {
 		found, err := s.gim.GetGroupAtRank(ctx, groupMode(group), group.Size, goal.TargetRank)
 		if err != nil {
-			s.logger.WarnArgs(ctx, "Could not read the group at rank %d for goal (%s): %v", goal.TargetRank, goal.Id, err)
+			s.monitor.Logger().WarnArgs(ctx, "Could not read the group at rank %d for goal (%s): %v", goal.TargetRank, goal.Id, err)
 			return
 		}
 		holder = found
@@ -164,7 +164,7 @@ func (s *groupSnapshotService) refreshPositionTarget(ctx context.Context, group 
 
 func (s *groupSnapshotService) recordTarget(ctx context.Context, goal api.GroupGoal, request api.UpdateGroupGoalTargetRequest) {
 	if _, err := s.hazelmere.GroupGoal.UpdateTarget(goal.Id, request); err != nil {
-		s.logger.WarnArgs(ctx, "Could not record target for goal (%s): %v", goal.Id, err)
+		s.monitor.Logger().WarnArgs(ctx, "Could not record target for goal (%s): %v", goal.Id, err)
 	}
 }
 
