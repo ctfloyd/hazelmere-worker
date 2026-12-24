@@ -29,6 +29,11 @@ type GroupRankingPage struct {
 	LastPage int
 }
 
+type GroupStanding struct {
+	Rank       int
+	Neighbours []GroupRankingRow
+}
+
 type GroupMember struct {
 	RunescapeName string
 	Level         int

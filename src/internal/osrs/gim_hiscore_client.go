@@ -14,6 +14,8 @@ const rankingPageSize = 20
 
 const maxTieScanPages = 4
 
+const neighbourWindow = 6
+
 type GimHiscoreClient struct {
 	html *htmlClient
 }
@@ -46,9 +48,18 @@ func (c *GimHiscoreClient) GetRankingPage(ctx context.Context, mode GroupMode, g
 	return parseRankingPage(document)
 }
 
-func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, detail GroupDetail) (rank int, err error) {
+func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, detail GroupDetail) (int, error) {
+	standing, err := c.FindGroupStanding(ctx, mode, detail)
+	if err != nil {
+		return 0, err
+	}
+
+	return standing.Rank, nil
+}
+
+func (c *GimHiscoreClient) FindGroupStanding(ctx context.Context, mode GroupMode, detail GroupDetail) (standing GroupStanding, err error) {
 	if detail.Size <= 0 {
-		return 0, fmt.Errorf("cannot search for a group of size %d", detail.Size)
+		return GroupStanding{}, fmt.Errorf("cannot search for a group of size %d", detail.Size)
 	}
 
 	requests := 1
@@ -58,10 +69,10 @@ func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, de
 
 	first, err := c.GetRankingPage(ctx, mode, detail.Size, 1)
 	if err != nil {
-		return 0, err
+		return GroupStanding{}, err
 	}
 	if len(first.Rows) == 0 {
-		return 0, errors.Join(ErrRankNotFound, fmt.Errorf("size %d leaderboard is empty", detail.Size))
+		return GroupStanding{}, errors.Join(ErrRankNotFound, fmt.Errorf("size %d leaderboard is empty", detail.Size))
 	}
 
 	low, high := 1, first.LastPage
@@ -70,7 +81,7 @@ func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, de
 
 		page, err := c.pageAt(ctx, mode, detail.Size, middle, first, &requests)
 		if err != nil {
-			return 0, err
+			return GroupStanding{}, err
 		}
 
 		if len(page.Rows) == 0 {
@@ -79,7 +90,8 @@ func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, de
 		}
 
 		if row, ok := findGroup(page.Rows, detail.GroupId); ok {
-			return row.Rank, nil
+			neighbours := c.buildNeighbours(ctx, mode, detail.Size, middle, page, row, first.LastPage, &requests)
+			return GroupStanding{Rank: row.Rank, Neighbours: neighbours}, nil
 		}
 
 		switch {
@@ -92,7 +104,7 @@ func (c *GimHiscoreClient) FindGroupRank(ctx context.Context, mode GroupMode, de
 		}
 	}
 
-	return 0, errors.Join(ErrRankNotFound,
+	return GroupStanding{}, errors.Join(ErrRankNotFound,
 		fmt.Errorf("group %q (%s) was not found on the size %d leaderboard", detail.Name, detail.GroupId, detail.Size))
 }
 
@@ -106,7 +118,7 @@ func groupRankSearchOutcome(err error) string {
 	return "error"
 }
 
-func (c *GimHiscoreClient) scanNeighbouringPages(ctx context.Context, mode GroupMode, detail GroupDetail, middle int, lastPage int, requests *int) (int, error) {
+func (c *GimHiscoreClient) scanNeighbouringPages(ctx context.Context, mode GroupMode, detail GroupDetail, middle int, lastPage int, requests *int) (GroupStanding, error) {
 	for distance := 1; distance <= maxTieScanPages; distance++ {
 		for _, candidate := range []int{middle - distance, middle + distance} {
 			if candidate < 1 || candidate > lastPage {
@@ -116,18 +128,54 @@ func (c *GimHiscoreClient) scanNeighbouringPages(ctx context.Context, mode Group
 			*requests++
 			page, err := c.GetRankingPage(ctx, mode, detail.Size, candidate)
 			if err != nil {
-				return 0, err
+				return GroupStanding{}, err
 			}
 
 			if row, ok := findGroup(page.Rows, detail.GroupId); ok {
-				return row.Rank, nil
+				neighbours := c.buildNeighbours(ctx, mode, detail.Size, candidate, page, row, lastPage, requests)
+				return GroupStanding{Rank: row.Rank, Neighbours: neighbours}, nil
 			}
 		}
 	}
 
-	return 0, errors.Join(ErrRankNotFound,
+	return GroupStanding{}, errors.Join(ErrRankNotFound,
 		fmt.Errorf("group %q (%s) sits in a tie band wider than %d pages on the size %d leaderboard",
 			detail.Name, detail.GroupId, maxTieScanPages, detail.Size))
+}
+
+func (c *GimHiscoreClient) buildNeighbours(ctx context.Context, mode GroupMode, groupSize int, pageNumber int, page GroupRankingPage, own GroupRankingRow, lastPage int, requests *int) []GroupRankingRow {
+	rows := page.Rows
+	pageFirstRank := rows[0].Rank
+	pageLastRank := rows[len(rows)-1].Rank
+
+	windowLow := own.Rank - neighbourWindow
+	windowHigh := own.Rank + neighbourWindow
+
+	if windowLow < pageFirstRank && pageNumber > 1 {
+		*requests++
+		if previous, err := c.GetRankingPage(ctx, mode, groupSize, pageNumber-1); err == nil {
+			rows = append(append([]GroupRankingRow{}, previous.Rows...), rows...)
+		}
+	}
+
+	if windowHigh > pageLastRank && pageNumber < lastPage {
+		*requests++
+		if next, err := c.GetRankingPage(ctx, mode, groupSize, pageNumber+1); err == nil {
+			rows = append(rows, next.Rows...)
+		}
+	}
+
+	neighbours := make([]GroupRankingRow, 0, neighbourWindow*2)
+	for _, row := range rows {
+		if row.Rank == own.Rank {
+			continue
+		}
+		if row.Rank >= windowLow && row.Rank <= windowHigh {
+			neighbours = append(neighbours, row)
+		}
+	}
+
+	return neighbours
 }
 
 func (c *GimHiscoreClient) pageAt(ctx context.Context, mode GroupMode, groupSize int, page int, first GroupRankingPage, requests *int) (GroupRankingPage, error) {
