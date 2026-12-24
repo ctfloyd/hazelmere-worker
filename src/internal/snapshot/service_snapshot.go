@@ -5,7 +5,7 @@ import (
 	"errors"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/api"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/client"
-	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/osrs"
 	"regexp"
 	"slices"
@@ -23,14 +23,14 @@ type SnapshotService interface {
 }
 
 type snapshotService struct {
-	logger        hz_logger.Logger
+	monitor       *monitor.Monitor
 	hiscoreClient *osrs.HiscoreClient
 	hazelmere     *client.Hazelmere
 }
 
-func NewSnapshotService(logger hz_logger.Logger, hiscoreClient *osrs.HiscoreClient, hazelmere *client.Hazelmere) SnapshotService {
+func NewSnapshotService(mon *monitor.Monitor, hiscoreClient *osrs.HiscoreClient, hazelmere *client.Hazelmere) SnapshotService {
 	return &snapshotService{
-		logger:        logger,
+		monitor:       mon,
 		hiscoreClient: hiscoreClient,
 		hazelmere:     hazelmere,
 	}
@@ -49,11 +49,16 @@ func (ss *snapshotService) MakeSnapshotForUser(userId string) (api.HiscoreSnapsh
 }
 
 func (ss *snapshotService) MakeSnapshot(user api.User) (api.HiscoreSnapshot, error) {
+	ctx, span := ss.monitor.StartSpan(context.Background(), "snapshotService.MakeSnapshot")
+	defer span.End()
+
 	hiscore, err := ss.getHiscoreForUser(user)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
+			ss.monitor.Metrics().RecordSnapshotAttempted(ctx, "user", "timeout")
 			return api.HiscoreSnapshot{}, ErrRunescapeHiscoreTimeout
 		}
+		ss.monitor.Metrics().RecordSnapshotAttempted(ctx, "user", "error")
 		return api.HiscoreSnapshot{}, errors.Join(ErrSnapshotService, err)
 	}
 
@@ -65,9 +70,11 @@ func (ss *snapshotService) MakeSnapshot(user api.User) (api.HiscoreSnapshot, err
 
 	response, err := ss.hazelmere.Snapshot.CreateSnapshot(snapshotRequest)
 	if err != nil {
+		ss.monitor.Metrics().RecordSnapshotAttempted(ctx, "user", "error")
 		return api.HiscoreSnapshot{}, errors.Join(ErrSnapshotService, err)
 	}
 
+	ss.monitor.Metrics().RecordSnapshotAttempted(ctx, "user", "success")
 	return response.Snapshot, nil
 }
 

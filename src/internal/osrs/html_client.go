@@ -62,6 +62,18 @@ func (hc *htmlClient) get(ctx context.Context, url string) (string, error) {
 }
 
 func (hc *htmlClient) attempt(ctx context.Context, url string) (body string, retryable bool, err error) {
+	start := time.Now()
+	defer func() {
+		outcome := "success"
+		if err != nil {
+			outcome = "error"
+			if retryable {
+				outcome = "retryable_error"
+			}
+		}
+		recordHtmlRequest(outcome, time.Since(start))
+	}()
+
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", false, errors.Join(ErrHtmlClient, err)

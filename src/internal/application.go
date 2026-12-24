@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"github.com/ctfloyd/hazelmere-commons/pkg/hz_config"
 	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
+	"github.com/ctfloyd/hazelmere-commons/pkg/hz_otel"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/common/handler"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/group"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/initialize"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/snapshot"
@@ -22,23 +24,26 @@ type Application struct {
 func (app *Application) Init(config *hz_config.Config, logger hz_logger.Logger) {
 	logger.Info(context.TODO(), "Init Hazelmere worker.")
 
+	mon := monitor.New(logger)
+	jobMonitor := hz_otel.NewJobMonitor("hazelmere-worker")
+
 	hiscoreClient := initialize.InitializeHiscoreClient(config, logger)
 	gimHiscoreClient := initialize.InitializeGimHiscoreClient(config, logger)
 	hazelmereClient := initialize.InitializeHazelmereClient(config, logger)
 
-	snapshotService := snapshot.NewSnapshotService(logger, hiscoreClient, hazelmereClient)
-	snapshotUpdater := snapshot.NewSnapshotUpdaterJob(logger, hazelmereClient, snapshotService)
+	snapshotService := snapshot.NewSnapshotService(mon, hiscoreClient, hazelmereClient)
+	snapshotUpdater := snapshot.NewSnapshotUpdaterJob(mon, hazelmereClient, snapshotService)
 
-	groupSnapshotService := group.NewGroupSnapshotService(logger, gimHiscoreClient, hazelmereClient)
-	groupSnapshotUpdater := group.NewGroupSnapshotUpdaterJob(logger, hazelmereClient, groupSnapshotService)
+	groupSnapshotService := group.NewGroupSnapshotService(mon, gimHiscoreClient, hazelmereClient)
+	groupSnapshotUpdater := group.NewGroupSnapshotUpdaterJob(mon, hazelmereClient, groupSnapshotService)
 
-	scheduler := initialize.InitializeScheduler(snapshotUpdater, groupSnapshotUpdater)
+	scheduler := initialize.InitializeScheduler(jobMonitor, snapshotUpdater, groupSnapshotUpdater)
 	app.Scheduler = scheduler
 
 	router := initialize.InitRouter(logger)
 	app.Router = router
 
-	snapshotHandler := snapshot.NewSnapshotHandler(logger, snapshotService)
+	snapshotHandler := snapshot.NewSnapshotHandler(mon, snapshotService)
 	handlers := []handler.WorkerHandler{
 		snapshotHandler,
 	}

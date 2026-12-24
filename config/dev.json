@@ -18,5 +18,8 @@
       "retryWaitMs":    50,
       "retryMaxWaitMs": 500
     }
+  },
+  "otel": {
+    "enabled": false
   }
 }

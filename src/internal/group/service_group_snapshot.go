@@ -5,7 +5,7 @@ import (
 	"errors"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/api"
 	"github.com/ctfloyd/hazelmere-api/src/pkg/client"
-	"github.com/ctfloyd/hazelmere-commons/pkg/hz_logger"
+	"github.com/ctfloyd/hazelmere-worker/src/internal/foundation/monitor"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/osrs"
 )
 
@@ -19,14 +19,14 @@ type GroupSnapshotService interface {
 }
 
 type groupSnapshotService struct {
-	logger    hz_logger.Logger
+	monitor   *monitor.Monitor
 	gim       *osrs.GimHiscoreClient
 	hazelmere *client.Hazelmere
 }
 
-func NewGroupSnapshotService(logger hz_logger.Logger, gim *osrs.GimHiscoreClient, hazelmere *client.Hazelmere) GroupSnapshotService {
+func NewGroupSnapshotService(mon *monitor.Monitor, gim *osrs.GimHiscoreClient, hazelmere *client.Hazelmere) GroupSnapshotService {
 	return &groupSnapshotService{
-		logger:    logger,
+		monitor:   mon,
 		gim:       gim,
 		hazelmere: hazelmere,
 	}
@@ -46,14 +46,16 @@ func (s *groupSnapshotService) MakeSnapshotForGroup(ctx context.Context, groupId
 
 func (s *groupSnapshotService) MakeSnapshot(ctx context.Context, group api.Group) (api.GroupHiscoreSnapshot, error) {
 	if err := s.RefreshGoalTargetRanks(ctx, group); err != nil {
-		s.logger.WarnArgs(ctx, "Could not refresh goal target ranks for group (%s): %v", group.Name, err)
+		s.monitor.Logger().WarnArgs(ctx, "Could not refresh goal target ranks for group (%s): %v", group.Name, err)
 	}
 
 	detail, err := s.gim.GetGroup(ctx, groupMode(group), group.Name)
 	if err != nil {
 		if errors.Is(err, osrs.ErrGroupNotFound) {
+			s.monitor.Metrics().RecordSnapshotAttempted(ctx, "group", "not_found")
 			return api.GroupHiscoreSnapshot{}, ErrGroupNotFound
 		}
+		s.monitor.Metrics().RecordSnapshotAttempted(ctx, "group", "error")
 		return api.GroupHiscoreSnapshot{}, errors.Join(ErrGroupSnapshotService, err)
 	}
 
@@ -61,9 +63,11 @@ func (s *groupSnapshotService) MakeSnapshot(ctx context.Context, group api.Group
 
 	response, err := s.hazelmere.GroupSnapshot.CreateSnapshot(group.Id, api.CreateGroupSnapshotRequest{Snapshot: snapshot})
 	if err != nil {
+		s.monitor.Metrics().RecordSnapshotAttempted(ctx, "group", "error")
 		return api.GroupHiscoreSnapshot{}, errors.Join(ErrGroupSnapshotService, err)
 	}
 
+	s.monitor.Metrics().RecordSnapshotAttempted(ctx, "group", "success")
 	return response.Snapshot, nil
 }
 
@@ -167,7 +171,7 @@ func (s *groupSnapshotService) recordTarget(ctx context.Context, goal api.GroupG
 func (s *groupSnapshotService) buildSnapshot(ctx context.Context, group api.Group, detail osrs.GroupDetail) api.GroupHiscoreSnapshot {
 	rank, err := s.gim.FindGroupRank(ctx, groupMode(group), detail)
 	if err != nil {
-		s.logger.WarnArgs(ctx, "Could not determine rank for group (%s), recording it as unranked: %v", group.Name, err)
+		s.monitor.Logger().WarnArgs(ctx, "Could not determine rank for group (%s), recording it as unranked: %v", group.Name, err)
 		rank = api.UnrankedGroupRank
 	}
 
