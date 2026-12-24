@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type boardServer struct {
@@ -320,6 +321,61 @@ func TestFindGroupStandingPopulatesNeighboursWhenFoundThroughTieScan(t *testing.
 			t.Fatalf("expected rank %d among the neighbours, got %v", rank, ranks)
 		}
 	}
+}
+
+func TestHtmlRequestsAreRecordedWithTheirRoute(t *testing.T) {
+	rows := buildDistinctBoard(5)
+	server := newBoardServer(t, rows, 1)
+	client := server.client()
+
+	var mu sync.Mutex
+	var routes []string
+
+	original := recordHtmlRequest
+	recordHtmlRequest = func(route string, outcome string, duration time.Duration) {
+		mu.Lock()
+		routes = append(routes, route)
+		mu.Unlock()
+		original(route, outcome, duration)
+	}
+	t.Cleanup(func() { recordHtmlRequest = original })
+
+	if _, err := client.GetRankingPage(t.Context(), GroupModeGroupIronman, 5, 1); err != nil {
+		t.Fatalf("expected the ranking page fetch to succeed, got %v", err)
+	}
+
+	groupServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("Unable to find group"))
+	}))
+	t.Cleanup(groupServer.Close)
+	groupClient := NewGimHiscoreClient(HtmlClientConfig{
+		Host:           groupServer.URL,
+		TimeoutMs:      5000,
+		Retries:        0,
+		RetryWaitMs:    1,
+		RetryMaxWaitMs: 1,
+	})
+	if _, err := groupClient.GetGroup(t.Context(), GroupModeGroupIronman, "some group"); err == nil {
+		t.Fatal("expected the group lookup to report not found")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !containsString(routes, "/group-ironman/ranking") {
+		t.Fatalf("expected a recorded request for the ranking route, got %v", routes)
+	}
+	if !containsString(routes, "/group-ironman/view-group") {
+		t.Fatalf("expected a recorded request for the view-group route, got %v", routes)
+	}
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func TestFindGroupRankIsAThinWrapperAroundFindGroupStanding(t *testing.T) {

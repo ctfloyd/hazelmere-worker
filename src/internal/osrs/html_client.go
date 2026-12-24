@@ -40,10 +40,10 @@ func newHtmlClient(config HtmlClientConfig) *htmlClient {
 	}
 }
 
-func (hc *htmlClient) get(ctx context.Context, url string) (string, error) {
+func (hc *htmlClient) get(ctx context.Context, route string, url string) (string, error) {
 	attempt := 0
 	for {
-		body, retryable, err := hc.attempt(ctx, url)
+		body, retryable, err := hc.attempt(ctx, route, url)
 		if err == nil {
 			return body, nil
 		}
@@ -61,7 +61,7 @@ func (hc *htmlClient) get(ctx context.Context, url string) (string, error) {
 	}
 }
 
-func (hc *htmlClient) attempt(ctx context.Context, url string) (body string, retryable bool, err error) {
+func (hc *htmlClient) attempt(ctx context.Context, route string, url string) (body string, retryable bool, err error) {
 	start := time.Now()
 	defer func() {
 		outcome := "success"
@@ -71,7 +71,7 @@ func (hc *htmlClient) attempt(ctx context.Context, url string) (body string, ret
 				outcome = "retryable_error"
 			}
 		}
-		recordHtmlRequest(outcome, time.Since(start))
+		recordHtmlRequest(route, outcome, time.Since(start))
 	}()
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
