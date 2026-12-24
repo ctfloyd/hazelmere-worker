@@ -3,7 +3,7 @@ module github.com/ctfloyd/hazelmere-worker
 go 1.27.5
 
 require (
-	github.com/ctfloyd/hazelmere-api v0.9.0
+	github.com/ctfloyd/hazelmere-api v0.10.0
 	github.com/ctfloyd/hazelmere-commons v0.0.22
 	github.com/go-chi/chi/v5 v5.2.3
 	github.com/go-co-op/gocron/v2 v2.16.1
