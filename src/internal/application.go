@@ -44,8 +44,10 @@ func (app *Application) Init(config *hz_config.Config, logger hz_logger.Logger) 
 	app.Router = router
 
 	snapshotHandler := snapshot.NewSnapshotHandler(mon, snapshotService)
+	groupHandler := group.NewGroupHandler(logger, groupSnapshotService)
 	handlers := []handler.WorkerHandler{
 		snapshotHandler,
+		groupHandler,
 	}
 	for _, h := range handlers {
 		h.RegisterRoutes(router, handler.ApiVersionV1)

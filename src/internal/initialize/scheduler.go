@@ -5,7 +5,11 @@ import (
 	"github.com/ctfloyd/hazelmere-worker/src/internal/group"
 	"github.com/ctfloyd/hazelmere-worker/src/internal/snapshot"
 	"github.com/go-co-op/gocron/v2"
-	"time"
+)
+
+const (
+	snapshotSchedule      = "0 * * * *"
+	groupSnapshotSchedule = "30 * * * *"
 )
 
 func InitializeScheduler(
@@ -18,20 +22,17 @@ func InitializeScheduler(
 		panic(err)
 	}
 
-	topOfNextHour := time.Now().Truncate(time.Hour).Add(1 * time.Hour)
 	_, err = scheduler.NewJob(
-		gocron.DurationJob(60*time.Minute),
+		gocron.CronJob(snapshotSchedule, false),
 		gocron.NewTask(jobMonitor.Wrap("snapshot_updater", snapshotUpdater.Run)),
-		gocron.WithStartAt(gocron.WithStartDateTime(topOfNextHour)),
 	)
 	if err != nil {
 		panic(err)
 	}
 
 	_, err = scheduler.NewJob(
-		gocron.DurationJob(60*time.Minute),
+		gocron.CronJob(groupSnapshotSchedule, false),
 		gocron.NewTask(jobMonitor.Wrap("group_snapshot_updater", groupSnapshotUpdater.Run)),
-		gocron.WithStartAt(gocron.WithStartDateTime(topOfNextHour.Add(30*time.Minute))),
 	)
 	if err != nil {
 		panic(err)
